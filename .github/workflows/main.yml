@@ -9,13 +9,29 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+      # Persistent signing key: without this, every run generates a fresh debug
+      # keystore, the APK signature changes, and Android refuses to install the
+      # update over the old launcher (forcing an uninstall that wipes its data).
+      # The secret holds the base64 of a fixed debug.keystore
+      # (alias androiddebugkey, passwords "android" - the standard debug values
+      # the upstream build.gradle expects for its release signingConfig).
+      - name: Install persistent debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Secret DEBUG_KEYSTORE_BASE64 belum ada. Tambahkan di Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          mkdir -p ~/.android
+          echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
       - name: Build APK
         run: |
           cd launcher
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Launcher-TV
-          path: launcher/app/build/outputs/apk/debug/*.apk
+          path: launcher/app/build/outputs/apk/release/*.apk
