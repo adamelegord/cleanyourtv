@@ -38,6 +38,14 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   missing points at a device-owner policy or a provisioning lock; the toggle comes back after a
   firmware update from the ISP, or not at all. Without one of the two switches this repo has nothing
   to talk to.
+- **Switching USB debugging on restarts the box, and it comes back with the switch off**, so the "USB
+  debugging alone opens 5555" bullet above has nothing to start from. Seen on a Xiaomi TV Box S 3rd gen
+  (`MiTV-AFMU0`, `twilight`, Google TV 14) on build `UKG3.250107.001.V816.0.11.0.UZFAABX`, an older Android
+  build than the `UKG3.250826.001` of [the folder's notes](../examples/xiaomi-mitv-afmu0/README.md)
+  ([#4863](https://github.com/Gathin23/cleanyourtv/issues/4863)). Every switch-on restarted the box within
+  seconds, after the boot Developer options read USB debugging off, and that firmware has no Wireless
+  debugging entry either, so nothing else opens the port. A build that cannot hold the switch has no way
+  in, and this repo does not work around one.
 - **Developer options is hidden, or Build number asks for a password**, seen on an ISP box (FPT Play
   650, Android TV 14): tapping Build seven times opens a password prompt instead of unlocking the menu.
   Often only the way in is locked, not the screen itself: TvSettings still has
@@ -45,6 +53,19 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   name or with the `android.settings.APPLICATION_DEVELOPMENT_SETTINGS` action. Install an app that
   opens activities by name (Activity Launcher) from the Play Store, open that screen and switch on
   USB debugging there. When no app can open it either, see the carrier-box bullet above.
+- **Fire TV: the switch is called "ADB debugging", not "USB debugging", and the quick start's menu does not
+  lead to it.** On a Fire TV stick or box the page is Settings > My Fire TV > Developer options >
+  **ADB debugging**, on Fire OS 6, 7 and 8 alike. Where that Developer options entry is not in the menu yet,
+  Settings > My Fire TV > About and seven presses of select on the first entry add it
+  ([the 2018 4K stick's header](../examples/amazon-fire-tv-stick-4k-2018/debloat.txt) for Fire OS 6,
+  [the 2023 one](../examples/amazon-fire-tv-stick-4k-2023/debloat.txt) for 8). A Fire TV *television* keeps the
+  same switches under Settings > Device & Software > Developer options
+  ([the Insignia note](devices/insignia-ns55f301na22-aftdct31.md)). The port is 5555 and `ro.adb.secure=1`, so the
+  TV asks for the authorisation prompt and there is no pairing code to type. A data cable into the stick's USB
+  port carries ADB too, but for the stock `adb -d shell` only: every script here speaks TCP
+  ([#2950](https://github.com/Gathin23/cleanyourtv/issues/2950)). Switch it off again in that same menu, or from the
+  shell with `settings put global adb_enabled 0`, which closes 5555
+  ([the Lite's header](../examples/amazon-fire-tv-stick-lite-2020/debloat.txt)).
 - **The firmware's own `ADB debug` switch and Android's Developer options both exist, and Android's
   pairing never completes while the vendor switch is on.** On a
   [Magcubic HY300 PRO (not the Plus)](https://github.com/Gathin23/cleanyourtv/issues/4296), Android 14,
@@ -230,6 +251,14 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
 
 ## Working on the TV
 
+- **Sony: the 4K, terrestrial, BS and CS remote keys show no picture or drop to Home** (KJ-48A9S, Japan,
+  Android 10, `BRAVIA_UR3_JP`). `tools/tv.py 'logcat -d -b crash'` shows Sony's TV app, `com.sony.dtv.tvx`,
+  dying with a `NullPointerException` in `XmlBlock.nativeGetStyleAttribute`, under `TvView.resetSurfaceView`
+  and `TvView.tune`; when it dies the TV falls back to Home. It was not the debloat: the global setting
+  `debug_view_attributes` was `1` (Android's view attribute inspection, a developer setting; what switched it
+  on there is not known). Check with `tools/tv.py 'settings get global debug_view_attributes'` and, if it
+  says `1`, undo it with `tools/tv.py 'settings delete global debug_view_attributes'`. The keys worked again,
+  also after a restart.
 - **Chained `pm` commands** (`pm disable a; pm disable b`) may silently stop after the first. Run
   one per shell call; `--batch` does exactly that.
 - **YouTube Kids opens a "YouTube Kids has moved" notice instead of videos.** The standalone
@@ -243,6 +272,8 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   from `dock_apps` and add it to `hidden_apps` in
   [config.xml](../launcher/app/src/main/res/values/config.xml), then rebuild and reinstall with the
   existing launcher installer. An active [theme](../themes/README.md) can override those same keys.
+  On a TCL Google TV 11 set its failing background job also stalled the system every few minutes; see
+  [A held key keeps going after release](#a-held-key-keeps-going-after-release-every-few-minutes-while-a-key-helper-is-bound-tcl).
   This hides Home tiles without disabling the package or clearing app data; it is not a parental-control
   restriction. Undo by removing it from `hidden_apps` and restoring its dock entry, then rebuilding
   (or restoring the theme's keys). Seen on Xiaomi MiTV-AXSO0 (`dangal`, Android TV 9, `PI.6036`),
@@ -283,6 +314,24 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   `cmd package clear-package-preferred-activities`, because the preferred-activity record still names
   launcherx and Home otherwise falls through to `FallbackHome`, a blank screen. Plan for it before enabling
   launcherx on a set where the person cannot re-open ADB themselves.
+- **Disabling launcherx on Android 14 boot-loops the set instead of handing Home over** (US TCL 55" 4K
+  Google TV, `G10_4K_US_NF`, Android 14 / SDK 34, `UTT2.250416.001 AU12`, 2026-12-01). As on the
+  `G10_4K_GB` unit above, an enabled launcherx holds the home task and nothing else moves it:
+  `set-home-activity` answered `Success` and `cmd role get-role-holders android.app.role.HOME` named the
+  new launcher, while `dumpsys activity activities` kept the new launcher in a `type=standard` task and
+  launcherx in `type=home` under `rootTaskId=1`; `am force-stop com.google.android.apps.tv.launcherx`
+  had the system recreate launcherx as the home task within seconds; and a local build with
+  `android:priority="3"` on the launcher's HOME filter (launcherx is 2) was ignored as well. On this
+  build `pm disable-user --user 0 com.google.android.apps.tv.launcherx` then put the set in a boot loop
+  (TCL logo, Google TV logo, black, repeating), and `logcat -b crash` showed
+  `FATAL EXCEPTION IN SYSTEM PROCESS: android.display` and `IllegalArgumentException: positionChildAt:
+  container=Task=2250 is not a child of container=Task=1 current parent=null` at `Task.positionChildAtBottom`
+  from `Task.moveTaskToBack`. Re-enabling the package over ADB recovered it without a factory reset; the
+  set dropped its ADB connection on each reboot in that state, so the enable had to be retried. A
+  `G10_4K_GB_NF_32BIT` unit on `UTT2.250416.001 AU02` (#4426) booted with launcherx off, so check the
+  build before disabling it. Keeping launcherx enabled with `stock_home_redirect` set to it, built with
+  `STOCK_LAUNCHER=none HOME_KEY_SERVICE=1`, worked here: Home lands on the new launcher with launcherx's
+  window never becoming visible.
 - **Ambient mode's "Select albums" closes at once, or says "Unable to load content"**, while the
   slideshow itself keeps playing with launcherx and setupwraith off. Screen saver > Ambient mode
   settings (`am start -a dreamx.two.panel.SETTINGS -p com.google.android.apps.tv.dreamx`) > Google
@@ -363,6 +412,24 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   ten Amazon packages are protected, which
   [`examples/amazon-fire-tv-stick-4k-2018/debloat.txt`](../examples/amazon-fire-tv-stick-4k-2018/debloat.txt)
   lists, with the same DNS fallback for their endpoints.
+- **`pm disable-user` answers `Warning! This command is illegal!`**, and `pm list packages -d` stays
+  empty afterwards, so the whole list changed nothing. Seen on every SEI Robotics build here: the
+  [waipu.tv Stick](devices/waipu-tv-stick.md) (SEI700WP, Android 11), the
+  [waipu.tv Box](devices/waipu-tv-box.md) (SEID00BWP, Android 14), the NetTV
+  [SEI700NTV](devices/nettv-sei700ntv.md) (Android 14), the
+  [Nokia Streaming Box 8000](../examples/nokia-streaming-box-8000/README.md) (SEI600NK4, Android TV 14,
+  `UKG3.240613.001`) and the [TiVo Stream 4K](../examples/tivo-stream-4k/README.md) (SEI400TV, Android
+  TV 12, `SC.1272`). `/system/bin/pm` there is a two-line forward to `cmd package "$@"`, and the
+  refusal is in the vendor's patched `PackageManagerService`: `pm disable`, `pm disable-until-used`
+  and `pm hide` are refused too, and `pm uninstall --user 0` is refused for its core apps.
+  Unlike the Fire OS 5 box above, this firmware leaves a route. Per package,
+  `pm suspend --user 0 <package>`, `cmd appops set <package> RUN_ANY_IN_BACKGROUND ignore` and
+  `am force-stop <package>` all work, and they survive a reboot (checked on the Nokia box, the TiVo
+  and the waipu.tv Stick; not yet on the waipu.tv Box). Undo with `pm unsuspend --user 0 <package>`
+  and `cmd appops reset --user 0 <package>`. It is weaker than disabling - a suspended package still
+  receives its boot broadcasts, so some come back after every boot and need another `am force-stop` -
+  and `tools/disable.sh` records the packages and disables none, which is why those folders print
+  their own Apply and Undo loops rather than reverting through `tools/restore.sh`.
 - **`pm disable <package>/<class>` is refused with `Shell cannot change component state`**, the
   `SecurityException` you get when you try to keep a package and switch off only its Home activity or
   boot receiver. The notes here have it for setupwraith's `.RecoveryActivity` (TCL G08, Chromecast with
@@ -604,6 +671,22 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   launcher that cannot be installed, not the lists. If the `Failure [...]` line names
   `INSTALL_FAILED_VERIFICATION_FAILURE` instead, that is the bullet above - the firmware's installer
   verifier, not the API level.
+- **`pm install` fails with `Requested internal only, but not enough space`**, seen on a Hitachi
+  CDH-LE32SMART21 (TCL C06, 2.5 GB `/data`, 93% full), a Sony KD-55X80J and KD-65X80J (`/data` 99%
+  full) and the second TCL 32S5400A unit (2.7 GB `/data`, 500 MB reserve): the partition is small on
+  this class of set and Android refuses the install rather than filling it. Read the reserve before
+  blaming the APK. `dumpsys devicestoragemonitor` on the TCL unit shows a fixed `lowBytes=524288000`,
+  and every install below it fails, `launcher/build-and-install.sh` included; the Hitachi unit's
+  `sys_storage_threshold_percentage` is 10, so about 270 MB of its 2.5 GB is held back.
+  `tools/tv.py 'pm trim-caches 4G'` frees the app caches and was enough there and on the KD-65X80J
+  (~450 MB), but it wants its suffix (`1G`, `4G`; a bare number answers `Invalid suffix` on a Whaley
+  WTV55K1) and freed only ~100 MB on the Hitachi unit, where the owner had to uninstall user apps he
+  did not want (~470 MB, none of them in that list). `build-and-install.sh` installs the APK on its own
+  for this reason, so a refused install leaves the stock launcher enabled and Home untouched, and it
+  reports only `pm install failed; the stock launcher was left untouched`. On a set whose shell has no
+  `CLEAR_APP_CACHE` permission (a Xiaomi MiTV4-ANSM0 on Android 6 refuses `pm trim-caches` with a
+  `SecurityException`), clear the cache from the TV's own Settings instead. TGuard's "TV storage Low"
+  popup reads the same monitor and still appeared once with `com.tcl.guard` disabled.
 - **App info opens half-width with a dark rectangle** from a tile's long-press menu on a TCL G07
   (`55P61B`, Android 11, [#1696](https://github.com/Gathin23/cleanyourtv/issues/1696)). The TV's
   `AppManagementActivity` renders the same way when opened by the standard
@@ -699,6 +782,23 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   image). Read a list for both names before applying it.
   If a set is already stuck and still answers ADB, `pm enable` each of those packages and reboot;
   if ADB is gone too, a factory reset from the recovery menu is usually the only way back.
+- **The TV restarts on its own every few minutes while it is on Ethernet, and the debloat is not the
+  cause**, seen on a Motorola SWTV-24AE-4K (Skyworth `eleonas`, MediaTek MT5896 `merak`, Google TV 14,
+  build `UKN7.260716.014`, kernel `5.15.192-android14-11`,
+  [discussions/4396](https://github.com/Gathin23/cleanyourtv/discussions/4396)); the report says it is
+  the same board and build as [examples/motorola-swtv-24ae-4k](../examples/motorola-swtv-24ae-4k/debloat.txt).
+  The first restart came before anything was disabled, and every one is recorded as
+  `kernel_panic,fatal_exception_in_interrupt` in `getprop persist.sys.boot.reason.history`, while
+  `dumpsys dropbox --print SYSTEM_LAST_KMSG` shows the same trace each time, in the receive path of the
+  built-in Ethernet driver - `mtk_dtv_gmac_napi_poll_rx ... [mtk_gmac_mt5896]`, `skb_release_data` above
+  it, then `Kernel panic - not syncing: Fatal exception in interrupt`. A closed MediaTek module is
+  reachable by no list, restore or setting, so undo nothing on the strength of a restart alone: read the
+  boot reason first, and take a `kernel_panic` there as the firmware's, not the batch's. On that set four
+  panics came on the cable within 2 to 12 minutes of a boot, none came in about 1.5 hours on Wi-Fi, and
+  none in the 48 minutes after the cable was pulled again, so the way through is Wi-Fi with the LAN
+  socket left empty until a firmware update; a USB adapter on the kernel's `r8152` or `aqc111` driver is
+  the untested alternative. A restart that property does not explain, on a set that has just taken a
+  list, is the bullet below.
 - **The TV restarts in a loop after a debloat**, seen once, on a Haier H50H5F (Google TV 14,
   MediaTek, [#1578](https://github.com/Gathin23/cleanyourtv/issues/1578)). What the agent disabled
   is not known. The reply on the issue names eight packages from the disabled-package list attached
@@ -781,6 +881,30 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   `com.heytap.tv.launcher` (stock, do not overwrite) and `com.oppo.tv.launcher2`. The list is at
   [`examples/oppo-k9-55-oppocnm632/`](../examples/oppo-k9-55-oppocnm632/) and the full note is
   `docs/devices/oppo-k9-55-oppocnm632.md`.
+- **`set-home-activity` answers `cannot be home on user 0` and no app takes Home at all**, seen on
+  two China-market Coocaa builds (`com.tianci.*` / `com.coocaa.*`, both Android 8.0): a Skyworth
+  8R40_K5C (Realtek `rtd285x`) and a Skyworth 8N05 Q30 (`sky8N05`, Novatek NT72671). It is the
+  message the two Xiaomi entries above report, from a different cause. `cmd package
+  resolve-activity -c android.intent.category.HOME` answers "No activity found" on the 8R40 unit -
+  that firmware ships no package declaring HOME, the stock launcher included - and the home page is
+  started by `com.tianci.system` from `persist.service.homepage.pkg` / `.cls`. Those props do take a
+  third-party launcher at runtime, but they are rewritten at every boot from `DEFAULT_HOMEPAGE` in
+  the read-only `/system/pcfg/<board>/config/general_config.xml`, and which home actually launches
+  comes from `/system/etc/bootintent.xml`, so a change lasts one power cycle and making it stick
+  needs root. Disabling `com.tianci.movieplatform` is not the way round it: it leaves a black screen
+  with `sys.boot_completed` never set on the 8R40 unit, and the 8N05 session left it alone because
+  an owner on the same firmware family got that from one disable, so the set then needs a factory
+  reset. The accessibility redirect is out as well: the 8N05 build binds no third-party
+  accessibility service (the `enabled_accessibility_services` write is accepted, `dumpsys
+  accessibility` still reports `services:{}`, and there is no accessibility settings screen to bind
+  one from). What is left is what the 8R40 note prints: keep the stock launcher installed and
+  enabled and open another launcher from My Apps, and on that unit an injected `KEYCODE_HOME` is
+  ignored by the stock home while `am start -a android.intent.action.MAIN -c
+  android.intent.category.HOME` does bring a sideloaded launcher forward. The refusal belongs to the
+  Android 8.0 firmware line rather than to the brand - the Android 11 Coocaa unit in
+  [#417](https://github.com/Gathin23/cleanyourtv/issues/417) accepted `set-home-activity` - so read
+  the build before writing the set off. Full notes:
+  [8R40_K5C](devices/skyworth-8r40-k5c.md) and [8N05 Q30](devices/skyworth-8n05-q30.md).
 - **The new launcher still doesn't own Home** after the stock one is disabled, seen on Google TV
   (Xiaomi MiTV-MOOR2). Another system app answers HOME: `com.google.android.tungsten.setupwraith`,
   with `.MainActivity` at intent-filter priority 4 and `.RecoveryActivity` at priority 1. You
@@ -894,6 +1018,11 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   Thomson 40FG2S14W (Expressluck `nagata`, Android TV 14 `UKNV.260317.001`) and both fallbacks are there,
   but that boot has not been tried ([notes](devices/thomson-40fg2s14w.md),
   [#1350](https://github.com/Gathin23/cleanyourtv/issues/1350)).
+  The boot that settles it has to be a real one: the remote's power button puts most sets in standby, where
+  Android never restarts, so a handover can look right for weeks and the first `reboot` or mains power cycle
+  is the one that goes black, with user 0 left in `BOOTING` (a projector woken from fast standby for three
+  weeks, [#4478](https://github.com/Gathin23/cleanyourtv/issues/4478),
+  [notes](devices/xgimi-z9x-dohko-android14.md)).
 - **Stuck on the boot animation after the launcher change, ADB gone** (JVC LT-43N7115, CVTE
   `TP.SK706S.PC822`, Android 11, [#741](https://github.com/Gathin23/cleanyourtv/discussions/741)): the stock
   launcher `com.cvte.tv.launcher.space` was disabled and a remote-key helper enabled before one reboot.
@@ -940,6 +1069,23 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   launcherx is enabled it takes Home back (`set-home-activity` prints `Success` and changes nothing, and
   its home activity can't be disabled from the shell). To switch profile: `pm enable --user 0
   com.google.android.apps.tv.launcherx`, switch in Settings, then disable it again and set Home last.
+- **Adding a second Google account closes and comes back to Home instead of the account screen** (Xiaomi
+  TV S Mini LED 65 2025, `MiTV-MOEU0` / `ladybird`, Google TV 14, build
+  `UKN1.240806.017.V816.0.26.10.12.1.ULBMIXM` - the fourth unit `examples/xiaomi-mitv-moeu0` carries,
+  [#4744](https://github.com/Gathin23/cleanyourtv/issues/4744)). With one account already signed in,
+  Settings > Accounts & sign-in and then the existing account row (the way to "+ Add account") returns to
+  Home, and logcat has a `NullPointerException` in
+  `com.android.tv.settings.accounts.SyncStateSwitchPreference.onBindViewHolder`, an `ImageView` that is
+  null at `SyncStateSwitchPreference.java:67`. `com.android.tv.settings` is never in a list, and the rest
+  of this model's list is not the cause either: the same crash came back with `setupwraith` re-enabled,
+  with `com.google.android.play.games` re-enabled, and after a reboot. What changes it is which app owns
+  Home - `com.android.tv.settings` draws a different Add account flow while launcherx owns it. So the
+  round trip is the entry above: give launcherx Home (`pm enable --user 0
+  com.google.android.apps.tv.launcherx`, then `cmd package set-home-activity
+  com.google.android.apps.tv.launcherx/.home.HomeActivity`, as it prints `Success` but changes nothing on
+  its own), add the account, then disable launcherx again and set Home back last. Only launcherx: on this
+  model re-enabling `setupwraith` while launcherx is off ended in a factory reset
+  (`examples/xiaomi-mitv-moeu0`, "Fourth unit").
 - **Voice search for a song or video says "Google Assistant is having trouble processing your request"**
   once launcherx is disabled, while app commands ("open YouTube") still work. Seen on an onn 4K Streaming
   Box (`YOC`, Google TV 14, `URO4.260304.011.B1.15051976`). Google TV shows those results in its own home
@@ -1101,6 +1247,18 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   left the receiver at `isFrozen=false` with 8008 and 8009 open, and casting worked again. It is the Developer
   options switch "Suspend execution for cached apps", it covers every cached app, not only the receiver, and
   `device_default` undoes it ([the MOEU0 list](../examples/xiaomi-mitv-moeu0/debloat.txt), fourth unit).
+- **Video & TV SideView will not register the TV, so the network remote does not work**, seen on a
+  China-market 2015 Sony (KD-55X8000C, `SVP-DTV15`, Android TV 7.0, build
+  `SVP4KDTV15_CN-user 7.0 NRD91N.S47 5.465`,
+  [#4752](https://github.com/Gathin23/cleanyourtv/issues/4752)). On that firmware only 52323 (IRCC)
+  accepts a connection: port 80 stays closed before and after a cold power cycle, and the app fails to
+  register both by auto-discovery and by typing the address. Restoring packages takes the debloat out of
+  the picture as far as it can: putting back the four DLNA packages casting discovery needs
+  (`com.sony.huey.dlna.module`, `com.sony.huey.dlna.renderersettings`, `com.sonyericsson.dlna`,
+  `com.sonyericsson.dlna.dtcpplayer`) and re-enabling `com.google.android.tv.remote.service` changed
+  nothing, and `com.sony.dtv.webapi` is kept by that set's list. Check the two ports from a computer on
+  the same network before spending a restore on this: a set that answers on 52323 and not on 80 has no
+  network remote to bring back by re-enabling packages.
 - **The TV drops off Wi-Fi every minute right after the install**, seen on Google TV 14 (Xiaomi
   MiTV-MZTU0): the same setupwraith `.RecoveryActivity` took Home and system_server crash-looped
   on it. The install script now starts the new launcher before disabling the stock one, sets the
@@ -1274,6 +1432,22 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   cannot know about, so after a big update compare `tools/tv.py 'pm list packages'` with the list
   once by hand. On a TV whose list disables the updater, this only happens when you install an
   update on purpose: enable the updater, update, `check.py --fix`, disable it again.
+- **PatchWall is back at power-on weeks after it was disabled (Xiaomi)**, with no firmware update in
+  between: seen on 27 Nov 2026 on a Redmi MiTV-MOOQ3 (Android TV 11, `RTM4.220307.164.8237`,
+  [list](../examples/redmi-mitv-mooq3/debloat.txt)), when PatchWall 4.21.151 arrived. Xiaomi's own app
+  updater, `com.xiaomi.mitv.updateservice` (system uid, holds `INSTALL_PACKAGES`, logs as
+  `PatchWallUpdateService`), asks `in.tv.global.mi.com/atv/appstore/homeupgrade` and `/appstore/upgrade`
+  at boot and every hour (alarms `ScheduleMgr$Home`, `$Hourly`, `$Device` and `$Guard`), sending a device
+  ID, and silently installs what they offer: PatchWall (`com.mitv.tvhome.atv`), Xiaomi TV+
+  (`com.mitv.tvhome.mitvplus`), Mi Channels (`com.mitv.tvhome.michannel`) and others. Installing an update
+  over a disabled app turns it back on, so PatchWall takes Home again. Play Store updates skip disabled
+  apps; this updater does not. To tell, `tools/tv.py 'dumpsys package com.mitv.tvhome.atv | grep -E
+  "lastUpdateTime|installerPackageName"'`: a `lastUpdateTime` after the day of the cleanup, with the
+  updater as installer, is this. TV Settings shows no Disable button for PatchWall while it is enabled, so
+  there is no fix from the remote alone. Over ADB: disable PatchWall again
+  (`tools/tv.py 'pm disable-user --user 0 com.mitv.tvhome.atv'`, or `check.py --fix` with the list).
+  Disabling the updater as well stops it for good, but it also stops firmware updates; enable it again to
+  check for one, as in the bullet above.
 - **The TV opens Live TV by itself at every power-on**, often on a "please scan channels" screen, with
   the new launcher already Home: seen on an ERGO DVB92YC (Changhong AI PONT, `redwood`, MT5867,
   Android TV 14, `UKNV.260514.001`). `logcat -b events -d | grep wm_set_resumed_activity` after a
@@ -1354,6 +1528,13 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   (`AirPlay_UpdateCert` in `logcat`; SELinux denials on `/dev/tee0` are logged during the write, but it succeeds).
   The TV then advertises AirPlay, and the key stays through reboots, with `com.tcl.ttvs` disabled too. If AirPlay
   disappears after a factory reset, open that page again.
+  That page does need `com.tcl.ttvs` while the key is still missing, so "not the debloat" holds only with it
+  enabled: on a TCL 43P7L (G10, Google TV 12, `STT2.230203.001`/`AS50`) that had ttvs off before a key had ever
+  been downloaded, the page answered error 903 and AirPlay stayed off. ttvs is what fetches the key from TCL,
+  through its provider (`com.tcl.xian.StartandroidService.MyContentProvider`): run
+  `pm enable com.tcl.ttvs`, open the page once until it shows AirPlay on, then run
+  `pm disable-user --user 0 com.tcl.ttvs` again. The key then stayed through every reboot with ttvs disabled, and
+  a factory reset needs the same steps (`examples/tcl-43p7l/README.md`).
 - **An app's server on the TV stops answering while the TV sleeps** (same set). Android 14's Low Power Standby
   cuts the network for every app that is not allow-listed while the screen is off: `dumpsys netpolicy` shows
   `blocked=LOW_POWER_STANDBY` for the app's uid, though the process is alive and still listening. TCL's Settings >
@@ -1404,7 +1585,14 @@ A force stop of the launcher (Settings > Apps, a cleaner app, `am force-stop`) t
 that list. With `restore_key_services` on (`config.xml` or a theme) and `WRITE_SECURE_SETTINGS` granted
 (`RESTORE_KEY_SERVICES=1` on every install, `-RestoreKeyServices` on Windows; an install without it takes
 the grant back), Home puts the helpers that were running back on the list the next time it starts; a helper
-turned off in Settings stays off.
+turned off in Settings stays off. Replacing the APK does the same: the `pm install -r` that
+`launcher/build-and-install.sh` runs drops the helpers from that list, so a reinstall without the
+`HOME_KEY_SERVICE`/`INPUT_KEY_SERVICE` switches the first install used comes back with the remapped app keys
+dead and the gear answering only on Home, where `MainActivity` handles it itself - `restore_key_services`, if it
+is on and granted, puts the helpers back at the next Home start, and the two writes below do it by hand. The
+installer writes back only the helpers its switches ask for, so upgrade with the same switches. Seen on a TCL
+50P7K (`G09`, Google TV 12, `STT2.230203.001.AS24`) after a reinstall
+([#4574](https://github.com/Gathin23/cleanyourtv/issues/4574)).
 
 - **The Settings key still opens the panel on Home, and does nothing anywhere else.** That is the same
   force stop, not a broken panel: Home handles `KEYCODE_SETTINGS` itself while `MainActivity` is in front,
@@ -1442,11 +1630,14 @@ turned off in Settings stays off.
   helper before Home has started the launcher's process, or after standby has killed it
   (`PowerVtImp: kill 3rd app`), the start is refused and Android 11 never retries. The firmware lets an
   app through only when it is switched on in **Device Assistant > App Manager > Self-launched
-  applications** ("Launch Management"), and that screen lists only apps with a `BOOT_COMPLETED`
-  receiver, which the launcher does not have, so it cannot be switched on there today. The setting
-  behind that screen (`allowed_self_launch_3rd_packages`, global) cannot be set by hand either: the
-  firmware reads it once per boot and `com.hisense.tv.protector` rewrites it from its own list at every
-  start. Until then, reinstalling the launcher binds the helper again. Seen on a Hisense 55A53FUA (`songshan`,
+  applications** ("Launch Management"), and that screen lists only apps that request
+  `RECEIVE_BOOT_COMPLETED` and whose manifest declares an enabled `BOOT_COMPLETED` receiver (a state set
+  at run time does not count). Install with `BOOT_LISTING=1` (`-BootListing` in PowerShell), which builds
+  the launcher's do-nothing receiver enabled, then switch Home on in that screen; the Sleep Timer add-on
+  has its own receiver and is listed as it is. The setting behind that screen
+  (`allowed_self_launch_3rd_packages`, global) cannot be set by hand: the firmware reads it once per boot
+  and `com.hisense.tv.protector` rewrites it from its own list at every start. Without `BOOT_LISTING=1`,
+  reinstalling the launcher binds the helper again until the next restart. Seen on a Hisense 55A53FUA (`songshan`,
   Android 11, `RTT2.220118.001`); the full trace is in
   [#3304](https://github.com/Gathin23/cleanyourtv/issues/3304).
 
@@ -1924,6 +2115,13 @@ Netflix (289), Prime Video (290) and YouTube (296), Apps and the gear are global
 true` (the same bool in `config.xml`) makes every volume change stop the filtering for 4 s. The first press steps
 once, a press or hold within those 4 s repeats as usual, and the buttons work again when the pause ends.
 
+A soundbar on HDMI ARC points the other way. On a Haier H75S5UG (`HaierATVT32DVB`,
+Android TV 14, `UKNV.260408.001`), volume going to the soundbar over ARC, `"consume_volume_keys": true` made one tap
+move the soundbar two steps and a held key no longer ramped. `"volume_pauses_filter": true` instead brought the
+ramp back: the first press after a pause steps once, a press or hold within 4 s repeats, and the blue house button,
+which the helper maps through `app_keys`, does nothing for those 4 s after a volume press.
+With a soundbar on ARC, try `volume_pauses_filter` first.
+
 Where launcherx is what answers the buttons, keeping it enabled and redirecting its home screen keeps both. On a
 Sony BRAVIA VU3 (`BRAVIA_VU3_4K`, Google TV 14, `UKR1.240726.001`) the Netflix, YouTube, Prime Video and YouTube
 Music buttons are global keys (`BUTTON_4`, `BUTTON_14`, `BUTTON_2`, `BUTTON_15`) routed to
@@ -1937,6 +2135,52 @@ A [Sony KD-55X9000H PA-firmware follow-up](devices/sony-kd-55x9000h.md#later-rem
 
 The same setup works on a Google TV Streamer (YouTube is a global key to launcherx there) and on a Philips Google
 TV TA5, with one more step on the Philips: see the next entry.
+
+A Xiaomi MiTV-MZTU0 (Google TV 14, #3360) had the YouTube button, Home, the Settings button and the ramp together
+with no key helper bound at all: launcherx enabled for the YouTube button but kept out of the background with
+two app-ops, Xiaomi's `com.xiaomi.tvqs.overseas.y24` enabled for the Settings button, and Google TV's home sent
+back by a separate helper that filters no keys
+([the MZTU0 notes](devices/xiaomi-tv-a-pro-43.md#the-remotes-buttons-with-no-key-helper-bound-28-november-2026)).
+
+## A held key keeps going after release, every few minutes, while a key helper is bound (TCL)
+
+- **A held arrow or volume key sometimes keeps going after it is released, and short presses made during that
+  time all happen at once a few seconds later.** Seen on a TCL 65C745 (`G05_4K_GB`, Google TV 11, `AR2101`,
+  software `AR23`) with `HomeKeyService` filtering keys. A key-filtering helper sends every key through
+  Android's input filter, and on Android 11 that filter runs on the main thread of `system_server`. When that
+  thread is busy, every key waits. Without a filtering helper, keys do not pass through it, and a short stall
+  goes unnoticed. In `logcat` the stall is a `Looper` line, then the keys queued during it are dispatched
+  together:
+
+  ```text
+  19:31:44.380 TclPhoneWindowManager: handleKeyBeforeQueueing, key = 19, down = true
+  ...          (six more presses queued, none dispatched)
+  19:31:46.226 Looper: Slow dispatch took 2015ms main h=android.os.Handler c=android.app.AlarmManager$ListenerWrapper@d724a87
+  19:31:48.236 Looper: Slow dispatch took 2011ms main h=android.os.Handler c=android.app.AlarmManager$ListenerWrapper@8f3c285
+  19:31:48.242 ActivityManager: forbid bind service ComponentInfo{com.google.android.youtube.tvkids/com.google.android.libraries.youtube.tv.recommendations.RecommendationService}
+  19:31:48.242 JobScheduler: Error executing JobStatus{c2ae44b #u0a97/1 com.google.android.youtube.tvkids/...}
+  19:31:48.254 Looper: Drained
+  19:31:48.254 TclPhoneWindowManager: handleKeyBeforeDispatching, key = 19, down = true, repeatCount = 0
+  ```
+
+  The cause on that set was YouTube Kids. Its periodic `RecommendationService` job was more than two days overdue,
+  so JobScheduler ran it again every few minutes. TCL's `TclAppBoot` blocks the bind ("forbid bind service"),
+  the job fails, and each try held the main thread for about 2 s. Every stall in three captures was followed by
+  that job's failure, and no other job failed. With `com.google.android.youtube.tvkids` disabled
+  (`pm disable-user --user 0`), a capture showed no stall for the remainder of the session, where there had
+  been one every few minutes before. Ask before you disable it: YouTube Kids is a family app, and Google now
+  puts YouTube Kids profiles inside the regular YouTube app. To find the app on another set, look for the
+  stall and the job that fails just after it:
+
+  ```sh
+  TV_HOST=<tv ip> tools/venv/bin/python -I tools/tv.py 'logcat -d | grep -E "Slow dispatch took [0-9]{4}ms main|Error executing JobStatus|forbid bind service"'
+  ```
+
+- **On the same set, the volume bar sometimes stops while the volume is held, then jumps several steps.** This
+  is not a key delay: the volume itself changes on time, one step per repeat. TCL's audio service
+  (`AudioInvoke`, in SystemUI) writes each new level through its middleware (`app_save_volume_for_device`)
+  before it updates the bar. In one capture, 4 of 724 writes took 0.45 to 1.56 s, and the bar waited for
+  each. The firmware does this; a launcher or a list cannot change it.
 
 ## App buttons stopped working after launcherx was re-enabled for the redirect
 
@@ -1966,6 +2210,47 @@ delivery on this firmware even for keys the helper returns `false` for.
 Workaround: press **Right** on the Pair screen first, then OK. Or switch the helper off while pairing and back on
 afterwards (note what `tools/tv.py 'settings get secure enabled_accessibility_services'` prints first, and put
 that value back with `settings put`).
+
+## Every key dies on the remote every few days, and only power still works (TCL RTD2851)
+
+**Seen on:** a TCL that reports as "Smart TV" / `BeyondTV4` (`R51MT08`, Realtek RTD2851, client type
+`TCL-NA-RTD51M-S1`, `V8-R51MT08-LF1V049`, Android TV 11, security patch 2023-03-05) - the platform of
+[the 65Q650G list](../examples/tcl-65q650g/debloat.txt) on an older build, with a `BT_RC923A_B1` remote where
+that unit had a `BT_RC813_M1` ([#4712](https://github.com/Gathin23/cleanyourtv/issues/4712)). Its owner applied
+that list's groups 1, 1b, 2 and 3 - `com.tcl.guard` among them - plus `com.tcl.tv.tclchannel` and
+`android.autoinstalls.config.google.gtvpai`, set the launcher here as Home with launcherx disabled, bound both
+key helpers (`INPUT_KEY_SERVICE=1`, `HOME_KEY_SERVICE=1`, `app_keys` for Netflix, YouTube, Prime Video and
+Apple TV, `settings_key_scancodes 233`), and passed every check and a reboot.
+
+From four days later, every few days, every key went dead at once - on the Bluetooth remote and on the Google
+Home app's remote on a phone - while power still worked, and a 60-second power cycle brought the rest back until
+the next failure. On 30 November the set went into the recovery menu and was factory reset.
+
+**The pairing is not what goes missing**, which is why re-pairing the remote and re-seating its batteries are
+the wrong first hour: the phone remote died with it, and the system's own Bluetooth process was being killed.
+During one failure `com.android.bluetooth` had been SIGKILLed 16 times at roughly 25-second intervals
+(06:56-07:07), reason `SIGNALED` and no description; `com.tcl.tcl_bt_rcu_service`, the BT remote service, had
+been killed ten minutes earlier. What killed them is not established. The dump that answered was
+`dumpsys activity exit-info`; the owner's dropbox was empty and the ANR trace is not readable as `shell`, so
+that is what to run while a set is in the failure:
+
+```sh
+tools/tv.py 'dumpsys activity exit-info com.android.bluetooth'
+tools/tv.py 'dumpsys activity exit-info com.tcl.tcl_bt_rcu_service'
+```
+
+Two explanations do not fit. The kills are `SIGNALED` with no description, not low-memory kills, the set's
+first `LOW_MEMORY` kills appear only after the debloat date, and its TGuard kill records stop there - so
+neither `lmkd` nor the cleaner's own records account for them. `com.tcl.guard` does register receivers for the
+Bluetooth adapter and bond state, the remote's connect/disconnect and resume-from-standby, so it is the process
+to suspect first; re-enabling it on 27 November did not stop the next failure, and that is as far as this report
+goes.
+
+That leaves the key helpers as the difference from the nearest known-good set: [#3876](https://github.com/Gathin23/cleanyourtv/issues/3876)
+is a G03 BeyondTV4 with `com.tcl.guard` disabled and no helper bound, and it stayed stable. Two sets, one
+comparison, no test - read it as the first thing to check, not as the cause. A BT remote that dies every few
+days is not a cost a list should carry: if the same kill lines turn up on another unit, that is worth an issue
+with the build and the two `exit-info` outputs.
 
 ## App buttons crash the TV's own key service on a set with a second user (Skyworth/Coocaa)
 
@@ -2580,6 +2865,19 @@ boot-time calls go out (about two minutes in, here). Keep `always_on_vpn_lockdow
 drops every packet until the VPN is up, and a TV whose app fails to start stays offline, with no screen
 that says why. Undo:
 `tools/tv.py 'settings delete secure always_on_vpn_app; settings delete secure always_on_vpn_lockdown'`.
+
+Always-on can still lose the app at boot for another reason: the app keeps a file open on shared storage while
+Android unmounts it. Seen with personalDNSfilter (1.50.61.5, local VPN, always-on) on a Xiaomi TV Box S 3rd
+gen (MiTV-AFMU0, Google TV 14, `V816.0.11.0.UZFAABX`, 1.9 GB). The box mounts `/storage/emulated` at boot,
+then unmounts and mounts it again around `BOOT_COMPLETED`, and before the unmount vold kills every process that
+holds a file there open: `vold: Found symlink /proc/<pid>/fd/<n> referencing
+/storage/emulated/0/Android/data/<package>/...`, then `Process <package> (pid <pid>) has died`. Here the file
+was the app's DNS traffic log (`.../log/trafficlog/trafficlog_0.log`). It was killed three times in 16 s and
+did not come back: no process, no `tun0`, and the TV ran unfiltered. With the traffic log off
+(`enableTrafficLog = false` in its `dnsfilter.conf`) vold no longer killed it, and the VPN came up on every
+later reboot. Right after a reboot, `tools/tv.py 'logcat -d -b all' | grep -E 'Found symlink|has died'` shows
+whether this is what happened. An app that keeps a file open under `Android/data` while the TV boots can be
+killed the same way.
 
 ## The home screen reads about 40 ms and every tuning change lands inside the noise
 

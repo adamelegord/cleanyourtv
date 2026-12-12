@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """One place for the project's add-ons, themes and switches: what each is, its screenshot, what is on the TV,
-and installing, updating or removing it the way its creator wrote it down. Nothing is downloaded: everything comes
+and installing or updating it the way its creator wrote it down. Nothing is downloaded: everything comes
 from this checkout of the repo, and every install runs the creator's own script (an add-on's install.sh or
-build-and-install.sh, or the steps in addons/README.md; tools/theme.sh or theme.ps1 for themes).
+build-and-install.sh, or the steps in addons/README.md; tools/theme.sh or theme.ps1 for themes). `remove` is the
+exception: it sends `pm uninstall <package>` and runs no script, so an add-on whose own --uninstall puts something
+back first - the screensaver the TV had, or the service it added to the accessibility list - is removed with that
+script rather than with `remove`.
 
     tools/venv/bin/python -I tools/manage.py list [addons|themes|switches]
     tools/venv/bin/python -I tools/manage.py show <add-on, theme or switch>
@@ -1139,7 +1142,7 @@ def cmd_status():
     found = []
     if config.strip():
         try:
-            pushed = json.loads(config)
+            pushed = json.loads(config.lstrip("\ufeff"))
         except ValueError:
             pass
         else:
@@ -1148,7 +1151,7 @@ def cmd_status():
             candidates += [(f"examples/{f.parent.name}", f) for f in sorted((ROOT / "examples").glob("*/config.json"))]
             for name, f in candidates:
                 try:
-                    matches = f.is_file() and json.loads(f.read_text(encoding="utf-8")) == pushed
+                    matches = f.is_file() and json.loads(f.read_text(encoding="utf-8-sig")) == pushed
                 except (OSError, ValueError):
                     continue
                 if matches:
@@ -1184,6 +1187,7 @@ def cmd_set(key, value, theme_folder):
     item = find(key)
     if not item or item["kind"] != "switch":
         sys.exit(f"no switch called {key}")
+    key = item["id"]
     folder = Path(theme_folder).resolve()
     problem = own_folder_problem(folder)
     if problem:

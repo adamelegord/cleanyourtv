@@ -3,7 +3,13 @@
 **When to use this:** you tested a TV's debloat list for a few days and want to share it, or you have a second unit or a fix for a list that exists.
 
 1. Check `examples/README.md` first. The same product code and firmware as an existing folder is usually a
-   second unit or a re-badge: add your notes to that folder instead of a new one.
+   second unit or a re-badge: add your notes to that folder instead of a new one. Where the model name does
+   not settle it, compare the package sets rather than the names: save your TV's once
+   (`tools/venv/bin/python -I tools/tv.py 'pm list packages' > work/packages.txt`, which `.gitignore` keeps
+   out of a clone) and run `tools/venv/bin/python -I tools/match.py work/packages.txt`. It prints, for every
+   package, how many lists in `examples/` disable it, how many keep it commented out and the note they most
+   often give it, so the folder whose list already carries most of your set is the one to start from, and the
+   packages no list names are the ones only your own run can decide on.
 2. Create `examples/<brand>-<model>/debloat.txt`, lower-case with hyphens. Copy the format of
    `examples/xiaomi-mi-tv-4a/debloat.txt`:
    - The first line is a comment with the exact model, Android version and firmware build
@@ -27,6 +33,11 @@
      alone.
 3. List only packages you actually disabled and lived with for a few days. Note anything you re-enabled.
    Mark untested entries as comments.
+   - Restart the TV once with the list applied and write in the header what held: the packages still disabled,
+     Home still working (on the launcher you installed, if you installed one) and Wi-Fi back on its own. It is
+     the check `CONTRIBUTING.md` asks for, and most headers carry it
+     (`examples/amazon-fire-tv-stick-4k-max-2021/debloat.txt`: "Rebooted twice after applying: everything below
+     stayed disabled"); a list PR without it is asked for the reboot before it is merged.
    - A package the next owner may want goes in commented out, not on an active line. The person's own streaming
      apps, the firmware updater and the phone-remote service (`com.google.android.tv.remote.service`) are choices
      each owner makes for themselves, so a set that found one of them unused keeps the line in the list under a

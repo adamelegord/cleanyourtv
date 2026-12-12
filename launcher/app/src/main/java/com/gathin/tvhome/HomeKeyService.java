@@ -70,8 +70,16 @@ public class HomeKeyService extends AccessibilityService {
     private BroadcastReceiver unlockReceiver;
     /** The stock launcher's HOME activities (stock_home_redirect), disabled ones included. */
     private final Set<String> stockHome = new HashSet<>();
+    /** Categories a vendor home may declare instead of CATEGORY_HOME; Coocaa OS uses the last two (#1351). */
+    static final String[] STOCK_HOME_CATEGORIES = {
+            Intent.CATEGORY_HOME,
+            "android.intent.category.HOME.CC",
+            "android.intent.category.HOME.CC_MAIN",
+    };
     /** stock_home_redirect, the stock launcher's package. */
     private String stockHomePackage = "";
+    /** Until this uptime a stock home window is one opened on purpose (voice search results), not a revived home. */
+    private long stockDeepLinkUntil;
     /** power_on_home: the Live TV package to send back to Home, empty when off; armed until this uptime or a key. */
     private String powerOnLiveTv = "";
     private long powerOnUntil;
@@ -139,6 +147,7 @@ public class HomeKeyService extends AccessibilityService {
     public void onDestroy() {
         if (running == this) running = null;
         handler.removeCallbacks(recheckRedirect);
+        handler.removeCallbacks(stockHomeBack);
         RemoteKeys.frontPackage = "";
         RemoteKeys.release(this);
         stopWaitingForUnlock();
@@ -205,10 +214,24 @@ public class HomeKeyService extends AccessibilityService {
         stockHome.clear();
         stockHomePackage = config.stockHomeRedirect;
         if (!config.stockHomeRedirect.isEmpty()) {
-            Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(config.stockHomeRedirect);
-            for (ResolveInfo ri : getPackageManager().queryIntentActivities(home, PackageManager.MATCH_DISABLED_COMPONENTS)) {
-                stockHome.add(ri.activityInfo.name);
+            // Coocaa OS declares its home under HOME.CC / HOME.CC_MAIN and never under CATEGORY_HOME, so a
+            // CATEGORY_HOME-only lookup comes back empty and the whole redirect silently does nothing (#1351).
+            for (String category : STOCK_HOME_CATEGORIES) {
+                Intent home = new Intent(Intent.ACTION_MAIN).addCategory(category).setPackage(config.stockHomeRedirect);
+                for (ResolveInfo ri : getPackageManager().queryIntentActivities(home, PackageManager.MATCH_DISABLED_COMPONENTS)) {
+                    stockHome.add(ri.activityInfo.name);
+                }
             }
+            // The activity the firmware actually shows at boot may declare no home category at all; on Coocaa
+            // it is named only by persist.service.homepage.cls, paired with persist.service.homepage.pkg
+            // (#1351). Add it only when that package is the stock package: the class itself
+            // (com.coocaa.homepage.vast.HomePageActivity) does not start with the stock package
+            // (com.tianci.movieplatform), so a class-prefix check would miss it.
+            String bootHome = bootHomeActivity(
+                    systemProperty("persist.service.homepage.pkg"),
+                    systemProperty("persist.service.homepage.cls"),
+                    config.stockHomeRedirect);
+            if (!bootHome.isEmpty()) stockHome.add(bootHome);
         }
         // power_on_home, off by default. Not with boot_to_live_tv, or with Live TV picked as the Open on start app:
         // those open Live TV on purpose at boot.
@@ -339,24 +362,71 @@ public class HomeKeyService extends AccessibilityService {
             return;
         }
         // stock_home_redirect: the firmware turned the stock launcher back on and its home screen came up.
-        CharSequence cls = event.getClassName();
-        if (!stockHome.isEmpty() && cls != null && stockHome.contains(cls.toString())) {
-            redirectFromStockHome();
-        } else if (!isOwnHome(event.getPackageName(), cls) && !isStockHomePanel(event.getPackageName(), cls)) {
+        CharSequence pkg = event.getPackageName(), cls = event.getClassName();
+        if (stockHome.isEmpty() || pkg == null || cls == null) return;
+        long now = SystemClock.elapsedRealtime();
+        String window = pkg.toString();
+        if (stockHome.contains(cls.toString())) {
+            // Google TV shows voice search results in launcherx's HomeActivity, reached through the Assistant and
+            // launcherx's own LauncherDeepLink; sending that back here lost the results. Such a window stays.
+            boolean onPurpose = deepLinked(now, stockDeepLinkUntil);
+            // launcherx reports HomeActivity two or three times as the results page settles; the whole burst stays,
+            // and a later one (Home pressed on the results page) is sent back as usual.
+            if (onPurpose) stockDeepLinkUntil = Math.min(stockDeepLinkUntil, now + DEEP_LINK_BURST_MS);
+            handler.removeCallbacks(stockHomeBack);
+            if (onPurpose) {
+                // The results page is what the person asked for: no second look either.
+                otherWindowSinceRedirect = true;
+            } else {
+                // Not at once: the Assistant can bring the stock home up a few ms before the app it was asked to
+                // open (YouTube), and Home started then would cover that app. Another app's screen in between
+                // cancels it.
+                handler.postDelayed(stockHomeBack, STOCK_HOME_DELAY_MS);
+            }
+        } else if (opensStockHome(window, stockHomePackage) && (ASSISTANT_PACKAGE.equals(window) || isActivity(pkg, cls))) {
+            stockDeepLinkUntil = now + DEEP_LINK_WINDOW_MS;
+            handler.removeCallbacks(stockHomeBack);
+            otherWindowSinceRedirect = true;
+        } else if (!isOwnHome(pkg, cls) && !isStockHomePanel(pkg, cls)) {
             // Any other window (an app, a panel, the quick panel): the person moved on, so no second look.
             otherWindowSinceRedirect = true;
+            // Only another app's screen cancels a pending redirect. Panels closing do not: TV Settings sends a
+            // window event for its last pane about 100 ms after the stock home is already up.
+            if (!stockHomePackage.equals(window) && isActivity(pkg, cls)) handler.removeCallbacks(stockHomeBack);
+        }
+    }
+
+    /** stock_home_redirect after STOCK_HOME_DELAY_MS, unless another app's screen came up meanwhile. */
+    private final Runnable stockHomeBack = this::redirectFromStockHome;
+    static final long STOCK_HOME_DELAY_MS = 150L;
+    /** The Google TV Assistant (voice search), which hands its results to the stock launcher. */
+    static final String ASSISTANT_PACKAGE = "com.google.android.katniss";
+    /** How long after the Assistant or a stock launcher deep link its home window still counts as opened on purpose. */
+    static final long DEEP_LINK_WINDOW_MS = 5_000L;
+    /** After the first stock home window opened on purpose, how long its repeats still count as the same opening. */
+    static final long DEEP_LINK_BURST_MS = 1_500L;
+
+    /** A window from the Assistant, or from the stock launcher itself (its deep link trampoline). */
+    static boolean opensStockHome(String pkg, String stockHomePackage) {
+        return ASSISTANT_PACKAGE.equals(pkg) || stockHomePackage.equals(pkg);
+    }
+
+    static boolean deepLinked(long now, long deepLinkUntil) {
+        return now < deepLinkUntil;
+    }
+
+    private boolean isActivity(CharSequence pkg, CharSequence cls) {
+        try {
+            getPackageManager().getActivityInfo(new ComponentName(pkg.toString(), cls.toString()), 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException notAnActivity) {
+            return false;
         }
     }
 
     /** A view or dialog of the stock launcher, not one of its activities: its home screen is still what is in front. */
     private boolean isStockHomePanel(CharSequence pkg, CharSequence cls) {
-        if (pkg == null || cls == null || !stockHomePackage.contentEquals(pkg)) return false;
-        try {
-            getPackageManager().getActivityInfo(new ComponentName(stockHomePackage, cls.toString()), 0);
-            return false;
-        } catch (PackageManager.NameNotFoundException notAnActivity) {
-            return true;
-        }
+        return pkg != null && cls != null && stockHomePackage.contentEquals(pkg) && !isActivity(pkg, cls);
     }
 
     private boolean isOwnHome(CharSequence pkg, CharSequence cls) {
@@ -474,6 +544,27 @@ public class HomeKeyService extends AccessibilityService {
 
     static boolean firstBindAfterBoot(int boot, int lastBoot, long uptimeMs) {
         return boot >= 0 && boot != lastBoot && uptimeMs < BOOT_WINDOW_MS;
+    }
+
+    /** The boot home activity named by the firmware's persist.service.homepage pair, or "" when it names
+     *  none for this stock package. The package property is the check, not the class prefix: a vendor
+     *  home class need not live under its package (Coocaa: com.coocaa.homepage.vast.HomePageActivity vs
+     *  com.tianci.movieplatform, #1351). */
+    static String bootHomeActivity(String homepagePkg, String homepageCls, String stockPackage) {
+        if (homepagePkg == null || homepageCls == null || stockPackage == null) return "";
+        if (homepagePkg.isEmpty() || homepageCls.isEmpty()) return "";
+        return homepagePkg.equals(stockPackage) ? homepageCls : "";
+    }
+
+    /** android.os.SystemProperties is hidden but readable; empty when this firmware refuses it. */
+    private static String systemProperty(String key) {
+        try {
+            Object value = Class.forName("android.os.SystemProperties")
+                    .getMethod("get", String.class).invoke(null, key);
+            return value == null ? "" : value.toString();
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return "";
+        }
     }
 
     /** Lets the system see the key, so a long press still does what the firmware gives it. */
