@@ -460,6 +460,8 @@
          (many China-market TVs, e.g. Coocaa 8R145), a fresh Home with app_library on would otherwise be
          nearly empty. Empty (off) by default, so existing setups change nothing. -->
     <string-array name="library_apps" translatable="false">
+        <!-- Audio Relay only declares a phone LAUNCHER entry, not LEANBACK_LAUNCHER. -->
+        <item>com.azefsw.audioconnect</item>
     </string-array>
 
     <!-- Packages the App library catalogue never offers, even with app_library on (config.xml
