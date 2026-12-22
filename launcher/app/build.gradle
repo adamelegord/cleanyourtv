@@ -26,14 +26,27 @@ android {
         ]
     }
 
+    // Only the fork's Build Launcher workflow installs the fixed JKS
+    // keystore; anywhere else ~/.android/debug.keystore is absent or an
+    // ephemeral PKCS12, and the built-in debug config should be used.
+    def fixedKeystore = file("${System.getProperty('user.home')}/.android/debug.keystore")
+    def useFixedKeystore = fixedKeystore.exists() && fixedKeystore.length() > 4 &&
+        fixedKeystore.withInputStream { stream ->
+            def magic = new byte[4]
+            stream.read(magic) == 4 && magic.encodeHex().toString() == 'feedfeed'
+        }
+
     signingConfigs {
         // The workflow installs our fixed JKS keystore (from the
         // DEBUG_KEYSTORE_BASE64 secret) at ~/.android/debug.keystore.
         // AGP's built-in debug config silently generates a fresh ephemeral
         // PKCS12 key when that file is JKS, changing the APK signature on
-        // every run, so name the JKS explicitly and fail if it is absent.
+        // every run, so name the JKS explicitly. Where the fixed keystore is
+        // absent (upstream CI, a fresh clone) fall back to the built-in debug
+        // config below so the build still runs; the Build Launcher workflow
+        // always installs the fixed keystore first.
         fixedDebug {
-            storeFile file("${System.getProperty('user.home')}/.android/debug.keystore")
+            storeFile fixedKeystore
             storeType 'JKS'
             storePassword 'android'
             keyAlias 'androiddebugkey'
@@ -48,7 +61,7 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // Sideloaded over ADB, never published: sign with the debug key so it installs over a debug build.
-            signingConfig signingConfigs.fixedDebug
+            signingConfig useFixedKeystore ? signingConfigs.fixedDebug : signingConfigs.debug
         }
     }
 
