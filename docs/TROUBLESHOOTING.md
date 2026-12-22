@@ -741,7 +741,7 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
 - **The install stops at `Home currently resolves to '<package>', which is not a stock launcher this
   script knows`**, seen on an Allwinner-based "Z1 4K" (Android 11,
   [#3471](https://github.com/Gathin23/cleanyourtv/issues/3471)). `launcher/build-and-install.sh` asks
-  the TV which app owns Home and turns off only one of the four it recognises (README, "How the
+  the TV which app owns Home and turns off only a stock launcher it knows by name (README, "How the
   scripts protect Home"), because the answer can also be Android's chooser, a setup wizard, or
   another launcher, and none of those should be disabled by accident. Two answers turn up in
   practice: a vendor setup stub that still owns Home, `com.softwinner.provision` on that box, and
@@ -1247,6 +1247,26 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   left the receiver at `isFrozen=false` with 8008 and 8009 open, and casting worked again. It is the Developer
   options switch "Suspend execution for cached apps", it covers every cached app, not only the receiver, and
   `device_default` undoes it ([the MOEU0 list](../examples/xiaomi-mitv-moeu0/debloat.txt), fourth unit).
+- **Phones stop listing the TV, and the Cast receiver never opens 8008/8009, after a Google Play services
+  beta update**, seen on a Philips 65OLED718/12 (Philips Google TV TA1, `UKN2.241117.001/3000518`) the same day
+  as its debloat, so the list looked guilty and was not. `com.google.android.apps.mediashell` runs with
+  `CastReceiverService` in the foreground, but nothing listens on 8008/8009, the TV does not answer an mDNS
+  query for `_googlecast._tcp`, and the receiver's log stops at `cast_CastReceiverService: Attempting to connect
+  to CastAuth gmscore module...`, followed by `cast_LocalGrpcAuthService: CastReceiver not initialized yet.` at
+  growing intervals. Google Play services answers with `ProviderHelper: Unknown dynamite feature
+  cast_tv_dynamite`: the installed build has no Cast module for TV. There it was beta 26.50.31, installed by
+  itself that morning because the owner's Google account was enrolled in the Play services beta (Play Store
+  titles the app "Google Play services (Beta)"). Enabling every package of the list again, switching the key
+  helper off and Private DNS to automatic changed nothing. Leaving the beta at
+  https://play.google.com/apps/testing/com.google.android.gms with that account, then Play Store > Google Play
+  services > Uninstall (updates only; the set went back to 25.22.34) and a reboot brought 8008/8009 and
+  discovery back, and Cast stayed up with the whole list applied again. Check the version before blaming a
+  list: `tools/tv.py "dumpsys package com.google.android.gms | grep -m1 versionName"`. While looking, do not
+  use `am force-stop` or `pm clear` on the receiver: on that set both left it `stopped=true` in `dumpsys
+  package`, a stopped package gets no `BOOT_COMPLETED`, and it did not start again even after a reboot, unlike
+  the TCL case above where the TV started it on demand. Opening its settings screen once, `tools/tv.py "am
+  start -n com.google.android.apps.mediashell/.settings.CastSettingsActivity"`, cleared the stopped state
+  ([the TA1 notes](../examples/philips-google-tv-ta1/README.md)).
 - **Video & TV SideView will not register the TV, so the network remote does not work**, seen on a
   China-market 2015 Sony (KD-55X8000C, `SVP-DTV15`, Android TV 7.0, build
   `SVP4KDTV15_CN-user 7.0 NRD91N.S47 5.465`,
@@ -1459,6 +1479,22 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   HDMI inputs. Set `power_on_home` (`config.xml` or a theme) with `HOME_KEY_SERVICE=1`: until the first
   key press after boot or screen-on, `HomeKeyService` sends that Live TV window back to Home. Ask the
   person first; someone who watches broadcast TV may want the opposite, `boot_to_live_tv`.
+- **Cold boot shows a full-screen Chinese "信号搜索中" (searching for signal) before Home**, then the
+  new launcher (or JuUI) comes up: seen on a Hisense 55E5S-PRO (`VIDAA_TV`, MT9655, Android 14
+  `UQ1A.240105.004.A1`). That image is **not** Live TV's channel scan. The vendor boot animation
+  `/system/bin/bootad` draws `bootanim_assets_phy.png` when `persist.sys.start_source` is not a
+  Home-type source. Disabling `com.jamdeo.tv.livetv` does nothing for it. Read
+  `getprop persist.sys.start_source` and `persist.sys.last_source`; on that board `2304` skipped the
+  phy screen (ids are board-specific — confirm with a cold boot). Details:
+  [Hisense 55E5S-PRO notes](devices/hisense-55e5s-pro.md).
+- **`persist.vt.use_home_pkg` is set to the new launcher, but every cold boot still opens
+  `com.jamdeo.tv.vod` (聚好看) first** (same Hisense / VIDAA family). The prop is honored in
+  unlock-time HOME resolution only. The early `systemReady` Home start runs while user 0 is still
+  locked, so only a **direct-boot-aware** HOME activity is a candidate; vod's application is, and
+  this repo's `MainActivity` is not. Setting the prop to another package and rebooting still started
+  vod first on a 55E5S-PRO. Keep vod enabled as a fallback, and use a direct-boot-aware Home entry
+  that does not read credential-encrypted storage (marking `MainActivity` itself
+  `directBootAware` crashed that set in a loop). [Notes](devices/hisense-55e5s-pro.md).
 - **A third-party screensaver never shows**, seen on a TCL 65C745 (`G05_4K_GB`, Google TV 11, `AR2101`):
   the TV starts dreaming after the timeout and wakes up in the same millisecond, so nothing appears.
   `logcat` shows `DreamController: Unable to bind dream service` right after
@@ -1695,6 +1731,23 @@ installer writes back only the helpers its switches ask for, so upgrade with the
   arrives as a key Android does not map ([that list's header](../examples/tcl-65c735/debloat.txt)), and
   `"178:inputs"` in [the VU31's config](../examples/sony-bravia-vu31/config.json). `input_key_keycodes`
   holds keycodes, so it cannot answer a press that has none, and `settings_key_scancodes` opens Settings.
+- **The Input key opens the stock input switcher instead of the configured source panel** (a theme
+  with `source_panel_service` set, `INPUT_KEY_SERVICE=1`). The helper sends the press to the panel
+  through `MainActivity.openSourcePanel()`, and since the panel's fallback went in
+  ([#4884](https://github.com/Gathin23/cleanyourtv/pull/4884)) it answers the key with an implicit
+  `com.android.tv.action.VIEW_INPUTS` when no panel is configured or the panel did not start, so the
+  stock switcher (or, with `handle_view_inputs` on, this launcher's Inputs menu) is that fallback and
+  not the setting taking effect. The panel does not start when nothing resolves its component and
+  `startService()` returns `null`, or when starting it throws into the launcher's "Not available on
+  this TV" toast and the fallback runs after it; a firmware update can move the component and a
+  theme copied from another model can name a package the set does not have, so check the component
+  is still on the TV before blaming the theme:
+  ```sh
+  tools/tv.py 'dumpsys package com.tcl.settings | grep -i ShowWindowService'
+  ```
+  and put the component the dump lists in `source_panel_service`. A theme that sets only
+  `source_panel_action` never opens its panel from the Input key: `needsInputsFallback()` answers
+  true for an empty `source_panel_service` before the action is tried.
 - **All vendor buttons die at once** and `logcat` says `GLOBAL_BUTTON ... process is bad`: the
   global-key receiver crashes on the disabled launcherx and Android stops starting it. Map every such
   keycode in the helpers, also for disabled apps. See [the MOSR4 note](devices/xiaomi-mitv-mosr4.md).
@@ -2742,6 +2795,38 @@ tools/tv.py 'settings put global private_dns_mode opportunistic'
 
 or keep Private DNS and accept that the router's domain rules no longer cover the TV. Write down which one
 you chose, so the next "this one service is slow on the TV" does not start from scratch.
+
+## The Wi-Fi still reads connected after a long standby, and nothing gets through until it is switched off and on
+
+Woken after a night, the set reports its saved network, an address and a strong signal, its supplicant state
+`COMPLETED`, and no packet moves: a TCP connect to the router's own port 80 gets no answer, so every app fails
+with "can't connect" and every lookup stalls. Switching Wi-Fi off and on in the TV's Settings brought it back
+in about six seconds, every time, until the next long standby. Seen on a TCL G10 (Google TV 12,
+`STT2.230203.001`, Realtek RTD6748, Wi-Fi on the `88x2eu` driver), on the first wake after a long standby on ten
+mornings in a row (#4945); a probe every five seconds had the link up and answering all through the standby and
+failing in the same second the screen came on.
+
+That timing is what separates it from the DNS gap in the next section: here the router itself does not answer,
+so waiting and restarting the app change nothing. Ping the gateway by address before going after lookups:
+
+```sh
+tools/tv.py 'ip route'                            # default via <router ip> dev wlan0
+tools/tv.py 'ping -c1 -W2 <router ip> | tail -2'
+```
+
+A gateway that answers while a name does not is the next section, not this one. The toggle is by hand: no app in
+this repo can send it, because `WifiManager.setWifiEnabled` is a no-op from targetSdk 29 and the launcher runs no
+service that could. TCL's network standby keeps the link instead, at the cost of more power drawn in standby: it
+held on the first morning it was tried, online two seconds after the wake with no toggle, and more mornings were
+still being counted when it was reported.
+
+```sh
+tools/tv.py 'settings put system tcl_sys_network_standby_enabled 1'
+```
+
+Nothing short of the toggle brought the link back in that run — it was still dead three minutes after the wake,
+with the address and the signal strength unchanged all along — so neither of those readings can be used to spot
+the fault.
 
 ## An app says it can't connect right after the TV wakes from standby
 
