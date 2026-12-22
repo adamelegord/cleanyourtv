@@ -14,7 +14,7 @@ android {
         minSdk 26
         targetSdk 34
         versionCode 17
-        versionName '3.7.1'
+        versionName '3.8'
         // BOOT_LISTING=1 (build-and-install): builds BootListing enabled, for Hisense's Launch Management (#3304).
         manifestPlaceholders = [bootListing: providers.gradleProperty('bootListing').getOrElse('false')]
     }
