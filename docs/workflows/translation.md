@@ -35,8 +35,8 @@
    needs its strings in every locale. The other direction counts too: a string you rename or delete in
    `launcher/app/src/main/res/values/strings.xml` has to be renamed or deleted in every locale along with
    it, because a name the default no longer has is read by nothing -
-   `tests/test_string_format_arguments.py` names it once per folder, so renaming one key reds all thirty
-   locales rather than one.
+   `tests/test_string_format_arguments.py` names it once per folder, so renaming one key reds every
+   locale folder whose file still carries the old name - one failure per folder, not one in total.
 6. Moving hard-coded text into resources is welcome; do not bundle unrelated build changes with it.
 7. Check the size gate before you push. A language's strings ship in the release APK, and that APK has to
    stay under 655,360 B (640 KB): `launcher/app/build/outputs/apk/release/app-release.apk`, measured with
@@ -47,16 +47,17 @@
 8. Build the launcher, set the TV's language (Android 13+: `tools/tv.py 'cmd locale set-app-locales com.gathin.tvhome --locales <tag>'`)
    and attach a screenshot. Right-to-left languages mirror the layout like Hebrew; `tests/test_hebrew_resources.py`
    checks that `layout-iw` keeps every view.
-9. The language count moves with the folder. Five front pages state it in the card's alt text and in the
-   `| **N languages** |` row - `README.md`, `README.nl.md`, `README.de.md`, `README.uk.md` and
-   `README.tr.md` - and `tools/readme_stats.py`'s `STATS` carries it for the pictures, so a language added
-   without them leaves those pages and the card claiming the old number. Six more state it in that row
-   alone, in digits: `README.he.md`, `README.pt-BR.md`, `README.uz.md`, `README.fr.md`, `README.es.md` and `README.el.md`. None of the six carries the
+9. The language count moves with the folder. Six front pages state it in the card's alt text and in the
+   `| **N languages** |` row - `README.md`, `README.nl.md`, `README.de.md`, `README.uk.md`,
+   `README.tr.md` and `README.hu.md` - and `tools/readme_stats.py`'s `STATS` carries it for the
+   pictures, so a language added without them leaves those pages and the card claiming the old number.
+   Six more state it in that row alone, in digits: `README.he.md`, `README.pt-BR.md`, `README.uz.md`,
+   `README.fr.md`, `README.es.md` and `README.el.md`. None of the six carries the
    generated brand block or the card, so `tools/gen_tables.py` does not write them at all, and nothing else
    read them: a language added without moving those rows left the Hebrew and Portuguese front pages
    offering one fewer language than the launcher ships, with the suite green, and the Uzbek page - whose row
    says `til`, not the Turkish `dil` that check already knew - was outside the check too.
-   `tests/test_readme_language_count.py` reads the row on all eleven.
+   `tests/test_readme_language_count.py` reads the row on all twelve.
    `tests/test_gen_tables_translated_counts.py` fails on the translated page in the meantime ('355 tv-modellen ·
    97 merken · 30 talen · ' != '… 29 talen · '). Run `python3 tools/gen_tables.py` after adding the folder: it
    moves the number in the pages it writes and in `STATS`, prints that `docs/stats.png` and `docs/card.jpg` have
