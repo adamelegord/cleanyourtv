@@ -19,6 +19,21 @@ android {
         manifestPlaceholders = [bootListing: providers.gradleProperty('bootListing').getOrElse('false')]
     }
 
+    signingConfigs {
+        // The workflow installs our fixed JKS keystore (from the
+        // DEBUG_KEYSTORE_BASE64 secret) at ~/.android/debug.keystore.
+        // AGP's built-in debug config silently generates a fresh ephemeral
+        // PKCS12 key when that file is JKS, changing the APK signature on
+        // every run, so name the JKS explicitly and fail if it is absent.
+        fixedDebug {
+            storeFile file("${System.getProperty('user.home')}/.android/debug.keystore")
+            storeType 'JKS'
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+
     buildTypes {
         release {
             // R8 strips and optimises the code (AndroidX included): smaller APK, faster start on a slow TV CPU.
@@ -26,7 +41,7 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // Sideloaded over ADB, never published: sign with the debug key so it installs over a debug build.
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.fixedDebug
         }
     }
 
