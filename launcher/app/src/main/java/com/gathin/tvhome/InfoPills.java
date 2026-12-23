@@ -51,8 +51,8 @@ final class InfoPills {
         FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         pp.gravity = Gravity.TOP | Gravity.RIGHT;
-        pp.rightMargin = (int) (28 * d);
-        pp.topMargin = (int) (98 * d);
+        pp.rightMargin = (int) (56 * d);
+        pp.topMargin = (int) (22 * d);
         root.addView(prayer, pp);
         weather.setText("Pondok Kelapa");
         prayer.setText("Prayer Times");
@@ -64,11 +64,11 @@ final class InfoPills {
         t.setTextSize(13f);
         t.setSingleLine(true);
         t.setFocusable(false);
-        t.setPadding((int) (16 * d), (int) (7 * d), (int) (16 * d), (int) (7 * d));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xB314181C);
+        t.setPadding((int) (18 * d), (int) (9 * d), (int) (18 * d), (int) (9 * d));
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x59FFFFFF, 0x26FFFFFF});
         bg.setCornerRadius(999f);
-        bg.setStroke(Math.max(1, (int) d), 0x40FFFFFF);
+        bg.setStroke(Math.max(1, (int) d), 0x66FFFFFF);
         t.setBackground(bg);
         return t;
     }
