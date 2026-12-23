@@ -8,6 +8,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
+import java.time.Instant;
+import java.time.ZoneId;
 
 final class WallpaperRotation {
     /** Playback orders persisted in config.json (wallpaper_order). */
@@ -87,6 +89,11 @@ final class WallpaperRotation {
         // hundred short of the interval. Compared exactly, that pass is skipped and the picture waits a whole
         // extra interval - a one-minute collection then changes every two. Two seconds of slack absorbs the
         // drift without letting a genuinely early call advance the picture.
+        // A daily (1440-minute) rotation changes at local midnight, not 24 hours after it last showed.
+        if (interval == 1440L * 60_000L && previous != 0 && now >= previous) {
+            return !Instant.ofEpochMilli(previous).atZone(ZoneId.systemDefault()).toLocalDate()
+                    .equals(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate());
+        }
         long slack = Math.min(2_000L, interval / 10);
         return interval > 0 && (previous == 0 || now < previous || now - previous >= interval - slack);
     }
