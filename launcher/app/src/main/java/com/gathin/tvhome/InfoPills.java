@@ -48,14 +48,14 @@ final class InfoPills {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         wp.gravity = Gravity.TOP | Gravity.LEFT;
         wp.leftMargin = (int) (215 * d);
-        wp.topMargin = (int) (12 * d);
+        wp.topMargin = (int) (22 * d);
         root.addView(weather, wp);
         prayer = pill(activity, d);
         FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         pp.gravity = Gravity.TOP | Gravity.RIGHT;
         pp.rightMargin = (int) (56 * d);
-        pp.topMargin = (int) (12 * d);
+        pp.topMargin = (int) (22 * d);
         root.addView(prayer, pp);
         weather.setText("Pondok Kelapa");
         prayer.setText("Prayer Times");
