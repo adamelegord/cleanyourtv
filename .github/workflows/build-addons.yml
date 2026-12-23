@@ -19,9 +19,13 @@ jobs:
         run: |
           (cd addons/prayer-times && chmod +x gradlew && ./gradlew --no-daemon assembleRelease)
           (cd addons/weather && chmod +x gradlew && ./gradlew --no-daemon assembleRelease)
+          (cd addons/tv-hub && chmod +x gradlew && ./gradlew --no-daemon assembleRelease)
+          (cd addons/headphones && chmod +x gradlew && ./gradlew --no-daemon assembleRelease)
           mkdir -p out
           cp addons/prayer-times/app/build/outputs/apk/release/app-release.apk out/prayer-times.apk
           cp addons/weather/app/build/outputs/apk/release/app-release.apk out/weather.apk
+          cp addons/tv-hub/app/build/outputs/apk/release/app-release.apk out/tv-hub.apk
+          cp addons/headphones/app/build/outputs/apk/release/app-release.apk out/headphones.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Addons-TV
