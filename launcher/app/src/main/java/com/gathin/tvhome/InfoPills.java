@@ -7,7 +7,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.SpannableString;
 import android.text.Spanned;
-import android.text.style.BackgroundColorSpan;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.text.style.ReplacementSpan;
 import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -45,14 +48,14 @@ final class InfoPills {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         wp.gravity = Gravity.TOP | Gravity.LEFT;
         wp.leftMargin = (int) (215 * d);
-        wp.topMargin = (int) (22 * d);
+        wp.topMargin = (int) (12 * d);
         root.addView(weather, wp);
         prayer = pill(activity, d);
         FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         pp.gravity = Gravity.TOP | Gravity.RIGHT;
         pp.rightMargin = (int) (56 * d);
-        pp.topMargin = (int) (22 * d);
+        pp.topMargin = (int) (12 * d);
         root.addView(prayer, pp);
         weather.setText("Pondok Kelapa");
         prayer.setText("Prayer Times");
@@ -71,6 +74,28 @@ final class InfoPills {
         bg.setStroke(Math.max(1, (int) d), 0x66FFFFFF);
         t.setBackground(bg);
         return t;
+    }
+
+    /** Next-prayer highlight: soft rounded green chip behind the text, not a square block. */
+    private static final class RoundedHighlightSpan extends ReplacementSpan {
+        private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        RoundedHighlightSpan() { bg.setColor(0xE62E9E63); }
+        @Override public int getSize(Paint paint, CharSequence text, int start, int end,
+                                     Paint.FontMetricsInt fm) {
+            return Math.round(paint.measureText(text, start, end));
+        }
+        @Override public void draw(Canvas canvas, CharSequence text, int start, int end,
+                                   float x, int top, int y, int bottom, Paint paint) {
+            float w = paint.measureText(text, start, end);
+            float padX = paint.getTextSize() * 0.42f, padY = paint.getTextSize() * 0.30f;
+            RectF r = new RectF(x - padX, y - paint.getTextSize() - padY * 0.4f,
+                    x + w + padX, y + padY);
+            canvas.drawRoundRect(r, r.height() / 2f, r.height() / 2f, bg);
+            int old = paint.getColor();
+            paint.setColor(Color.WHITE);
+            canvas.drawText(text, start, end, x, y, paint);
+            paint.setColor(old);
+        }
     }
 
     void refresh() {
@@ -101,7 +126,7 @@ final class InfoPills {
         }
         SpannableString s = new SpannableString(sb.toString());
         if (end > start) {
-            s.setSpan(new BackgroundColorSpan(0xFF23AA5F), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            s.setSpan(new RoundedHighlightSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             s.setSpan(new ForegroundColorSpan(Color.WHITE), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         prayer.setText(s);
