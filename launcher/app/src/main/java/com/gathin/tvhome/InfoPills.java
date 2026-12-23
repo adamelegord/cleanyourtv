@@ -1,0 +1,173 @@
+package com.gathin.tvhome;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.Locale;
+
+/** Personal fork: prayer-times pill (top right, under the top buttons) and weather pill
+ *  (top, right of the greeting) for Pondok Kelapa, Jakarta. Data: Aladhan (Kemenag
+ *  method 20, Shafi'i Asr) and Open-Meteo, fetched off the main thread, refreshed
+ *  with the minute tick at most every 30 minutes. Failures keep the last text. */
+final class InfoPills {
+    private static final double LAT = -6.2350, LON = 106.9150;
+    private final TextView prayer, weather;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private long lastFetch = 0;
+    private String[] names = {"Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"};
+    private String[] times = null;
+
+    InfoPills(Activity activity) {
+        float d = activity.getResources().getDisplayMetrics().density;
+        FrameLayout root = activity.findViewById(R.id.root);
+        weather = pill(activity, d);
+        FrameLayout.LayoutParams wp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wp.gravity = Gravity.TOP | Gravity.LEFT;
+        wp.leftMargin = (int) (215 * d);
+        wp.topMargin = (int) (22 * d);
+        root.addView(weather, wp);
+        prayer = pill(activity, d);
+        FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pp.gravity = Gravity.TOP | Gravity.RIGHT;
+        pp.rightMargin = (int) (28 * d);
+        pp.topMargin = (int) (98 * d);
+        root.addView(prayer, pp);
+        weather.setText("Pondok Kelapa");
+        prayer.setText("Prayer Times");
+    }
+
+    private TextView pill(Activity a, float d) {
+        TextView t = new TextView(a);
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(13f);
+        t.setSingleLine(true);
+        t.setFocusable(false);
+        t.setPadding((int) (16 * d), (int) (7 * d), (int) (16 * d), (int) (7 * d));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xB314181C);
+        bg.setCornerRadius(999f);
+        bg.setStroke(Math.max(1, (int) d), 0x40FFFFFF);
+        t.setBackground(bg);
+        return t;
+    }
+
+    void refresh() {
+        renderPrayer();
+        long now = System.currentTimeMillis();
+        if (now - lastFetch < 30 * 60_000L) return;
+        lastFetch = now;
+        new Thread(() -> {
+            String[] t = fetchPrayer();
+            String w = fetchWeather();
+            main.post(() -> {
+                if (t != null) { times = t; renderPrayer(); }
+                if (w != null) weather.setText(w);
+            });
+        }, "info-pills").start();
+    }
+
+    private void renderPrayer() {
+        if (times == null) return;
+        int next = nextIndex();
+        StringBuilder sb = new StringBuilder();
+        int start = 0, end = 0;
+        for (int i = 0; i < names.length; i++) {
+            if (i > 0) sb.append("   ");
+            if (i == next) start = sb.length();
+            sb.append(names[i]).append(' ').append(times[i]);
+            if (i == next) end = sb.length();
+        }
+        SpannableString s = new SpannableString(sb.toString());
+        if (end > start) {
+            s.setSpan(new BackgroundColorSpan(0xFF23AA5F), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            s.setSpan(new ForegroundColorSpan(Color.WHITE), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        prayer.setText(s);
+    }
+
+    private int nextIndex() {
+        Calendar c = Calendar.getInstance();
+        int now = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
+        for (int i = 0; i < times.length; i++) {
+            String[] p = times[i].split(":");
+            if (p.length == 2) {
+                int t = Integer.parseInt(p[0]) * 60 + Integer.parseInt(p[1]);
+                if (t > now) return i;
+            }
+        }
+        return 0;
+    }
+
+    private String get(String url) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = r.readLine()) != null) sb.append(line);
+            return sb.toString();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private String[] fetchPrayer() {
+        String date = new SimpleDateFormat("dd-MM-yyyy", Locale.US).format(new Date());
+        String body = get("https://api.aladhan.com/v1/timings/" + date
+                + "?latitude=" + LAT + "&longitude=" + LON + "&method=20&school=0");
+        if (body == null) return null;
+        try {
+            JSONObject t = new JSONObject(body).getJSONObject("data").getJSONObject("timings");
+            return new String[]{clean(t.getString("Fajr")), clean(t.getString("Dhuhr")),
+                    clean(t.getString("Asr")), clean(t.getString("Maghrib")), clean(t.getString("Isha"))};
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String clean(String s) {
+        return s.length() >= 5 ? s.substring(0, 5) : s;
+    }
+
+    private String fetchWeather() {
+        String body = get("https://api.open-meteo.com/v1/forecast?latitude=" + LAT
+                + "&longitude=" + LON + "&current=temperature_2m,weather_code");
+        if (body == null) return null;
+        try {
+            JSONObject cur = new JSONObject(body).getJSONObject("current");
+            int temp = (int) Math.round(cur.getDouble("temperature_2m"));
+            int code = cur.getInt("weather_code");
+            String icon = code == 0 ? "☀" : code <= 3 ? "⛅" : code <= 67 ? "🌧" : "☁";
+            return icon + " " + temp + "°C · Pondok Kelapa";
+        } catch (Exception e) {
+            return null;
+        }
+    }
+}
