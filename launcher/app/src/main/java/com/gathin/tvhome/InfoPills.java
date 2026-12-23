@@ -166,7 +166,7 @@ final class InfoPills {
     private String[] fetchPrayer() {
         String date = new SimpleDateFormat("dd-MM-yyyy", Locale.US).format(new Date());
         String body = get("https://api.aladhan.com/v1/timings/" + date
-                + "?latitude=" + LAT + "&longitude=" + LON + "&method=20&school=0");
+                + "?latitude=" + LAT + "&longitude=" + LON + "&method=20&school=0&tune=0,3,0,4,2,3,3,0,0");
         if (body == null) return null;
         try {
             JSONObject t = new JSONObject(body).getJSONObject("data").getJSONObject("timings");
