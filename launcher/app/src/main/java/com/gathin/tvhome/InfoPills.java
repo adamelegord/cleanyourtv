@@ -182,14 +182,27 @@ final class InfoPills {
     }
 
     private String fetchWeather() {
-        String body = get("https://api.open-meteo.com/v1/forecast?latitude=" + LAT
-                + "&longitude=" + LON + "&current=temperature_2m,weather_code");
+        // BMKG public forecast for Pondok Kelapa village (adm4 31.75.07.1004), 3-hour slots.
+        String body = get("https://api.bmkg.go.id/publik/prakiraan-cuaca?adm4=31.75.07.1004");
         if (body == null) return null;
         try {
-            JSONObject cur = new JSONObject(body).getJSONObject("current");
-            int temp = (int) Math.round(cur.getDouble("temperature_2m"));
-            int code = cur.getInt("weather_code");
-            String icon = code == 0 ? "☀" : code <= 3 ? "⛅" : code <= 67 ? "🌧" : "☁";
+            org.json.JSONArray days = new JSONObject(body).getJSONArray("data")
+                    .getJSONObject(0).getJSONArray("cuaca");
+            String now = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
+            JSONObject best = null;
+            for (int i = 0; i < days.length(); i++) {
+                org.json.JSONArray slots = days.getJSONArray(i);
+                for (int j = 0; j < slots.length(); j++) {
+                    JSONObject c = slots.getJSONObject(j);
+                    if (c.getString("local_datetime").compareTo(now) <= 0) best = c;
+                    else if (best == null) best = c;
+                }
+            }
+            if (best == null) return null;
+            int temp = best.getInt("t");
+            int code = best.getInt("weather");
+            String icon = code <= 1 ? "☀" : code <= 4 ? "⛅"
+                    : code >= 95 ? "⛈" : code >= 60 ? "🌧" : "☁";
             return icon + " " + temp + "°C · Pondok Kelapa";
         } catch (Exception e) {
             return null;
