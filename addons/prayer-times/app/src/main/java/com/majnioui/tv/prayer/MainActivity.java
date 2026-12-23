@@ -135,7 +135,7 @@ public class MainActivity extends Activity {
         String url = "https://api.aladhan.com/v1/timings/"
                 + new SimpleDateFormat("dd-MM-yyyy", Locale.ROOT).format(new Date())
                 + "?latitude=" + getString(R.string.latitude) + "&longitude=" + getString(R.string.longitude)
-                + "&method=" + getString(R.string.method) + "&school=" + getString(R.string.school);
+                + "&method=" + getString(R.string.method) + "&school=" + getString(R.string.school) + "&tune=0,3,0,4,2,3,3,0,0";
         new Thread(() -> {
             JSONObject json = null;
             try {
