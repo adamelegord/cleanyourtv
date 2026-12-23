@@ -7,7 +7,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.SpannableString;
 import android.text.Spanned;
-import android.text.style.BackgroundColorSpan;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.text.style.ReplacementSpan;
 import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -73,6 +76,28 @@ final class InfoPills {
         return t;
     }
 
+    /** Next-prayer highlight: soft rounded green chip behind the text, not a square block. */
+    private static final class RoundedHighlightSpan extends ReplacementSpan {
+        private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        RoundedHighlightSpan() { bg.setColor(0xE62E9E63); }
+        @Override public int getSize(Paint paint, CharSequence text, int start, int end,
+                                     Paint.FontMetricsInt fm) {
+            return Math.round(paint.measureText(text, start, end));
+        }
+        @Override public void draw(Canvas canvas, CharSequence text, int start, int end,
+                                   float x, int top, int y, int bottom, Paint paint) {
+            float w = paint.measureText(text, start, end);
+            float padX = paint.getTextSize() * 0.42f, padY = paint.getTextSize() * 0.30f;
+            RectF r = new RectF(x - padX, y - paint.getTextSize() - padY * 0.4f,
+                    x + w + padX, y + padY);
+            canvas.drawRoundRect(r, r.height() / 2f, r.height() / 2f, bg);
+            int old = paint.getColor();
+            paint.setColor(Color.WHITE);
+            canvas.drawText(text, start, end, x, y, paint);
+            paint.setColor(old);
+        }
+    }
+
     void refresh() {
         renderPrayer();
         long now = System.currentTimeMillis();
@@ -101,7 +126,7 @@ final class InfoPills {
         }
         SpannableString s = new SpannableString(sb.toString());
         if (end > start) {
-            s.setSpan(new BackgroundColorSpan(0xFF23AA5F), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            s.setSpan(new RoundedHighlightSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             s.setSpan(new ForegroundColorSpan(Color.WHITE), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         prayer.setText(s);
